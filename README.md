@@ -8,7 +8,7 @@ This project aims to recognize Indian Sign Language (ISL) gestures in real-time 
 
 ## Team Members
 
-- Fathimath Thasleena K v (thasleena16)
+- Fathimath Thasleena K V (thasleena16)
 - Fathimath Hiba
 - Asiya Ifada
 - Abdulla Faheem
