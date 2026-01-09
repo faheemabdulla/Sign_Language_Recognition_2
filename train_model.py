@@ -34,19 +34,21 @@ data = data.reshape(data.shape[0], 1, data.shape[1])
 print(f"Data Reshaped for LSTM: {data.shape}")
 
 # Split Data
-X_train, X_test, y_train, y_test = train_test_split(data, labels_categorical, test_size=0.2, random_state=42)
+X_train, X_test, y_train, y_test = train_test_split(
+    data, labels_categorical, test_size=0.2, random_state=42)
 
 # --- 3. BUILD MODEL ---
 model = Sequential([
     # We use 'Input' to automatically detect the shape (1, 42)
     Input(shape=(1, data.shape[2])),
-    
-    LSTM(64, return_sequences=False), 
+
+    LSTM(64, return_sequences=False),
     Dense(32, activation='relu'),
     Dense(len(label_encoder.classes_), activation='softmax')
 ])
 
-model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy'])
+model.compile(optimizer='adam', loss='categorical_crossentropy',
+              metrics=['accuracy'])
 
 # --- 4. TRAIN ---
 print("Starting Training...")
