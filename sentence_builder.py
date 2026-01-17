@@ -13,11 +13,11 @@ MODEL_PATH = 'sign_language_model.h5'
 LABEL_ENCODER_PATH = 'label_encoder.pickle'
 CONFIDENCE_THRESHOLD = 0.75
 STABILITY_FRAMES = 12
+CLEAR_ALL_THRESHOLD = 45  # Number of frames to hold 'del' to clear everything
 SILENCE_TIMEOUT = 6.0
 
 # --- INITIALIZE AUDIO ---
 pygame.mixer.init()
-
 
 def speak_full_sentence(text):
     try:
@@ -31,7 +31,6 @@ def speak_full_sentence(text):
         pygame.mixer.music.play()
     except Exception as e:
         print(f"Audio Error: {e}")
-
 
 # --- LOAD RESOURCES ---
 model = tf.keras.models.load_model(MODEL_PATH)
@@ -88,19 +87,31 @@ while True:
                     current_sign = predicted_char
                     count = 0
 
-                if count >= STABILITY_FRAMES:
-                    if predicted_char != "nothing" and predicted_char != last_added:
-                        if predicted_char == "space":
-                            sentence += " "
-                        elif predicted_char == "del":
-                            sentence = sentence[:-1]
-                        else:
-                            sentence += predicted_char
-
-                        last_added = predicted_char
+                # --- IMPROVED DELETE & CLEAR LOGIC ---
+                if predicted_char == "del" and count >= STABILITY_FRAMES:
+                    # Initial delete (One character)
+                    if count == STABILITY_FRAMES:
+                        sentence = sentence[:-1]
                         last_action_time = time.time()
                         has_spoken = False
-                        count = 0
+                    
+                    # LONG PRESS: Clear All
+                    elif count >= CLEAR_ALL_THRESHOLD:
+                        sentence = ""
+                        count = 0 # Reset count so it doesn't loop clearing
+                        last_added = ""
+                
+                # Normal Character/Space addition
+                elif count >= STABILITY_FRAMES and predicted_char != "nothing" and predicted_char != last_added:
+                    if predicted_char == "space":
+                        sentence += " "
+                    elif predicted_char != "del": # Already handled del above
+                        sentence += predicted_char
+
+                    last_added = predicted_char
+                    last_action_time = time.time()
+                    has_spoken = False
+                    count = 0
             else:
                 predicted_char = "Searching..."
                 count = 0
@@ -114,26 +125,29 @@ while True:
         speak_full_sentence(sentence)
         has_spoken = True
 
-    # --- NEW UI LAYOUT ---
-
-    # 1. TOP CORNER: Current Letter Detection
-    # Semi-transparent box for the corner info
-    cv2.rectangle(frame, (0, 0), (250, 90), (50, 50, 50), -1)
+    # --- UI LAYOUT ---
+    cv2.rectangle(frame, (0, 0), (280, 110), (50, 50, 50), -1)
     cv2.putText(frame, f"LETTER: {predicted_char}", (15, 40),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
 
-    # Stability Progress Bar in the corner box
+    # Standard Stability Bar
     if count > 0:
-        bar_len = int((count / STABILITY_FRAMES) * 200)
+        bar_len = int((min(count, STABILITY_FRAMES) / STABILITY_FRAMES) * 200)
         cv2.rectangle(frame, (15, 60), (215, 75), (100, 100, 100), -1)
         cv2.rectangle(frame, (15, 60), (15 + bar_len, 75), (0, 255, 255), -1)
 
-    # 2. BOTTOM: Full Sentence Display
+    # IMPROVEMENT: Red "Clear All" Progress Bar
+    if predicted_char == "del" and count > STABILITY_FRAMES:
+        clear_progress = int(((count - STABILITY_FRAMES) / (CLEAR_ALL_THRESHOLD - STABILITY_FRAMES)) * 200)
+        cv2.putText(frame, "HOLD TO CLEAR ALL", (15, 95), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1)
+        cv2.rectangle(frame, (15, 100), (215, 105), (50, 50, 100), -1)
+        cv2.rectangle(frame, (15, 100), (15 + clear_progress, 105), (0, 0, 255), -1)
+
+    # Bottom Sentence Display
     cv2.rectangle(frame, (0, h - 80), (w, h), (30, 30, 30), -1)
     cv2.putText(frame, f"SENTENCE: {sentence}", (20, h - 30),
                 cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
 
-    # 3. TOP RIGHT: Auto-Speak Timer
     if not has_spoken and sentence.strip() != "":
         timer_bar = int((time_since_last / SILENCE_TIMEOUT) * 150)
         cv2.putText(frame, "SPEAKING SOON", (w-180, 30),
@@ -154,7 +168,7 @@ while True:
 cap.release()
 cv2.destroyAllWindows()
 
-# Cleanup
+# Cleanup MP3s
 pygame.mixer.music.unload()
 for f in os.listdir():
     if f.startswith("sentence_") and f.endswith(".mp3"):
