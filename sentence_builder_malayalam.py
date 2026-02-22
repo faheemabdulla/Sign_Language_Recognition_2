@@ -173,7 +173,14 @@ while True:
 
             # --- STATIC HANDLING (New Accurate Mode) ---
             # Input shape for static model is (1, 42)
-            input_data = np.array(row).reshape(1, 42)
+            try:
+                from preprocess_landmarks import normalize_landmarks
+                normalized_row = normalize_landmarks(row)
+            except ImportError:
+                print("⚠️ Missing preprocess_landmarks.py! Accuracy will be poor.")
+                normalized_row = row
+                
+            input_data = np.array(normalized_row).reshape(1, 42)
             prediction = model.predict(input_data, verbose=0)
             
             if np.max(prediction) > CONFIDENCE_THRESHOLD:

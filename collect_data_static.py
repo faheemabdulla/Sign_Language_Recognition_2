@@ -35,7 +35,11 @@ def collect_data():
              print(f"Error loading files: {e}. Starting fresh.")
     
     cap = cv2.VideoCapture(0)
-
+    
+    if not cap.isOpened():
+        print("❌ ERROR: Could not open webcam.")
+        print("Please make sure no other applications (like the SignBridge main app) are using the camera.")
+        return
     while True:
         class_name = input("\nEnter sign name (e.g. 'a', 'aa', 'i') or 'q' to quit: ").strip()
         if class_name.lower() == 'q':
@@ -74,7 +78,13 @@ def collect_data():
                     for lm in hand_landmarks.landmark:
                         row.extend([lm.x, lm.y])
                     
-                    data.append(row)
+                    try:
+                        from preprocess_landmarks import normalize_landmarks
+                        normalized_row = normalize_landmarks(row)
+                    except ImportError:
+                        normalized_row = row # Fallback if missing
+                        
+                    data.append(normalized_row)
                     labels.append(class_name)
                     counter += 1
             
