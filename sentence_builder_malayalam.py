@@ -172,7 +172,7 @@ while True:
                 row.extend([lm.x, lm.y])
 
             # --- STATIC HANDLING (New Accurate Mode) ---
-            # Input shape for static model is (1, 42)
+            # Input shape for static LSTM model is (1, 1, 42)
             try:
                 from preprocess_landmarks import normalize_landmarks
                 normalized_row = normalize_landmarks(row)
@@ -180,7 +180,7 @@ while True:
                 print("⚠️ Missing preprocess_landmarks.py! Accuracy will be poor.")
                 normalized_row = row
                 
-            input_data = np.array(normalized_row).reshape(1, 42)
+            input_data = np.array(normalized_row).reshape(1, 1, 42)
             prediction = model.predict(input_data, verbose=0)
             
             if np.max(prediction) > CONFIDENCE_THRESHOLD:
