@@ -145,25 +145,18 @@ while True:
     # Use actual frame size (Do NOT stretch)
     display_h, display_w, _ = frame.shape
 
-    # --- COOLDOWN LOGIC ---
-    if cooldown_counter > 0:
-        cooldown_counter -= 1
-        # Draw "LOCKED" Overlay
-        cv2.rectangle(frame, (0, 0), (display_w, display_h), (0, 100, 0), -1)
-        cv2.putText(frame,f"LOCKED: {last_added}",(int(display_w/4), int(display_h/2)), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 3, (255, 255, 255), 5)
-        
-        cv2.imshow(window_name, frame)
-        key = cv2.waitKey(1) & 0xFF
-        if key == ord('q') or key == 27: break
-        continue # Skip processing during cooldown
-
-    img_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    results = hands.process(img_rgb)
     predicted_char = "..."
     display_char = "..."
 
-    if results.multi_hand_landmarks:
+    # --- COOLDOWN LOGIC ---
+    if cooldown_counter > 0:
+        cooldown_counter -= 1
+        results = None # Skip processing during cooldown
+    else:
+        img_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        results = hands.process(img_rgb)
+
+    if results and getattr(results, 'multi_hand_landmarks', None):
         for hand_landmarks in results.multi_hand_landmarks:
             mp_drawing.draw_landmarks(frame, hand_landmarks, mp_hands.HAND_CONNECTIONS)
 
@@ -245,7 +238,15 @@ while True:
     bar_height = int(display_h * 0.15) # 15% of screen height
     cv2.rectangle(frame, (0, display_h - bar_height), (display_w, display_h), (30, 30, 30), -1)
     
-    display_text = f"SENTENCE: {sentence}"
+    # Scroll text if the sentence gets too long
+    # Malayalam font is exceptionally wide, so we need a very strict character limit
+    MAX_DISPLAY_CHARS = 8
+    if len(sentence) > MAX_DISPLAY_CHARS:
+        scrolled_sentence = "..." + sentence[-(MAX_DISPLAY_CHARS-3):]
+    else:
+        scrolled_sentence = sentence
+        
+    display_text = f"SENTENCE: {scrolled_sentence}"
     
     # Scale font based on resolution (Basic heuristic)
     font_scale = max(0.8, display_h / 500.0) 
