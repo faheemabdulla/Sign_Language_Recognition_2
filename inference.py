@@ -47,7 +47,8 @@ while True:
             # Extract the 42 coordinates (x, y)
             row = []
             for lm in hand_landmarks.landmark:
-                row.append(lm.x)
+                # Model was trained on unmirrored right hands, so un-flip x-coordinates
+                row.append(1.0 - lm.x)
                 row.append(lm.y)
 
             # Convert to numpy array and reshape for LSTM
