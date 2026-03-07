@@ -28,22 +28,19 @@ with open('label_encoder.pickle', 'wb') as f:
 
 labels_categorical = to_categorical(labels_encoded)
 
-# --- 2. RESHAPE FOR LSTM ---
-# Reshape from (N, 42) to (N, 1, 42)
-data = data.reshape(data.shape[0], 1, data.shape[1])
-print(f"Data Reshaped for LSTM: {data.shape}")
-
-# Split Data
+# --- 2. SPLIT DATA ---
+# (No reshaping needed for standard Dense Network)
+print(f"Data Shape for Dense Network: {data.shape}")
 X_train, X_test, y_train, y_test = train_test_split(
     data, labels_categorical, test_size=0.2, random_state=42)
 
-# --- 3. BUILD MODEL ---
+# --- 3. BUILD MODEL (Dense Network) ---
 model = Sequential([
-    # We use 'Input' to automatically detect the shape (1, 42)
-    Input(shape=(1, data.shape[2])),
-
-    LSTM(64, return_sequences=False),
-    Dense(32, activation='relu'),
+    Input(shape=(42,)),
+    Dense(128, activation='relu'),
+    tf.keras.layers.Dropout(0.3),
+    Dense(64, activation='relu'),
+    tf.keras.layers.Dropout(0.2),
     Dense(len(label_encoder.classes_), activation='softmax')
 ])
 

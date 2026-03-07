@@ -7,7 +7,7 @@ import time
 # --- CONFIGURATION ---
 DATA_PATH = os.path.join('Word_Data') 
 actions = np.array(['hello','thanks','iloveyou','nothing','yes','no']) 
-no_sequences = 30    
+no_sequences = 60    
 sequence_length = 30 
 
 mp_hands = mp.solutions.hands
@@ -21,16 +21,16 @@ for action in actions:
 cap = cv2.VideoCapture(0)
 
 for action in actions:
-    for sequence in range(no_sequences):
-        # 2-second pause to prepare
-        for i in range(2, 0, -1):
-            ret, frame = cap.read()
-            frame = cv2.flip(frame, 1)
-            cv2.putText(frame, f'WAITING... STARTING {action} IN {i}', (100, 200),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 4)
-            cv2.imshow('Data Collection', frame)
-            cv2.waitKey(1000)
+    # 2-second pause to prepare ONLY before a new word starts
+    for i in range(2, 0, -1):
+        ret, frame = cap.read()
+        frame = cv2.flip(frame, 1)
+        cv2.putText(frame, f'WAITING... STARTING {action} IN {i}', (100, 200),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 4)
+        cv2.imshow('Data Collection', frame)
+        cv2.waitKey(1000)
 
+    for sequence in range(no_sequences):
         for frame_num in range(sequence_length):
             ret, frame = cap.read()
             frame = cv2.flip(frame, 1)
@@ -42,15 +42,18 @@ for action in actions:
                 hand_landmarks = results.multi_hand_landmarks[0]
                 mp_drawing.draw_landmarks(frame, hand_landmarks, mp_hands.HAND_CONNECTIONS)
                 
-                # NORMALIZATION: wrist-centering
-                ref_x = hand_landmarks.landmark[0].x
-                ref_y = hand_landmarks.landmark[0].y
-                
-                lh = []
+                row = []
                 for lm in hand_landmarks.landmark:
-                    lh.append(lm.x - ref_x)
-                    lh.append(lm.y - ref_y)
-                landmarks = np.array(lh).flatten()
+                    row.extend([lm.x, lm.y])
+                
+                try:
+                    from preprocess_landmarks import normalize_landmarks
+                    normalized_row = normalize_landmarks(row)
+                except ImportError:
+                    print("⚠️ Missing preprocess_landmarks.py! Storing unnormalized data.")
+                    normalized_row = row
+                    
+                landmarks = np.array(normalized_row).flatten()
             
             np.save(os.path.join(DATA_PATH, action, str(sequence), str(frame_num)), landmarks)
             cv2.putText(frame, f'RECORDING: {action} Video: {sequence}', (15,30), 

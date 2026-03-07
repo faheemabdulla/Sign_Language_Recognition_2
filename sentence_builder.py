@@ -4,14 +4,15 @@ import mediapipe as mp
 from tensorflow.keras.models import load_model
 import pyttsx3
 import threading
+import os
 
 # --- 1. INITIALIZE ---
-model = load_model('word_model.h5')
+# Load your 2D model (Input shape: 42)
+model = load_model('word_static_model.h5')
 
-# THIS MUST MATCH YOUR TRAINING SCRIPT ORDER EXACTLY
+# Actions MUST match the order in your train_model_word.py script
 actions = np.array(['hello', 'thanks', 'iloveyou', 'nothing', 'yes', 'no'])
 
-# Dictionary for the Text-to-Speech engine
 PRONUNCIATION = {
     'hello': 'Hello',
     'thanks': 'Thank you',
@@ -67,26 +68,34 @@ while cap.isOpened():
     img_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     results = hands.process(img_rgb)
     
-    keypoints = np.zeros(63)
+    # Initialize keypoints as 42 zeros (21 points * 2 dimensions)
+    keypoints = np.zeros(42) 
+    
+    display_text = "Searching..."
+    
     if results.multi_hand_landmarks:
         hand_landmarks = results.multi_hand_landmarks[0]
         mp_drawing.draw_landmarks(frame, hand_landmarks, mp_hands.HAND_CONNECTIONS)
         
-        ref_x, ref_y = hand_landmarks.landmark[0].x, hand_landmarks.landmark[0].y
-        coords = []
+        # NORMALIZATION: Wrist (landmark 0) as origin and aspect-ratio scaling
+        row = []
         for lm in hand_landmarks.landmark:
-            coords.append(lm.x - ref_x)
-            coords.append(lm.y - ref_y)
-            coords.append(lm.z)
-        keypoints = np.array(coords).flatten()
+            row.extend([lm.x, lm.y])
+            
+        try:
+            from preprocess_landmarks import normalize_landmarks
+            normalized_row = normalize_landmarks(row)
+        except ImportError:
+            normalized_row = row
+            
+        keypoints = np.array(normalized_row).flatten()
     
-    sequence.append(keypoints)
-    sequence = sequence[-SEQUENCE_LENGTH:]
-    
-    display_text = "Analyzing..."
-
-    if len(sequence) == SEQUENCE_LENGTH:
-        res = model.predict(np.expand_dims(sequence, axis=0), verbose=0)[0]
+    # INSTANT PREDICTION (No Buffer Needed)
+    if results.multi_hand_landmarks:
+        # Instead of sequence buffering, we reshape the single frame to (1, 42)
+        input_data = np.array(keypoints).reshape(1, 42)
+        res = model.predict(input_data, verbose=0)[0]
+        
         idx = np.argmax(res)
         confidence = res[idx]
         predicted_word = actions[idx]
@@ -100,28 +109,36 @@ while cap.isOpened():
             else:
                 predictions.append(predicted_word)
 
+            # Check if we've seen the same sign for enough frames to be stable
             if len(predictions) >= STABILITY_FRAMES:
                 if all(p == predicted_word for p in predictions[-STABILITY_FRAMES:]):
-                    
-                    # Prevent repeating the same word over and over
                     if predicted_word != last_spoken_word:
                         speak(predicted_word)
                         sentence.append(predicted_word)
                         last_spoken_word = predicted_word 
                     
-                    predictions = [] 
+                    predictions = [] # Reset after a successful detection
 
     # --- 4. UI ---
-    cv2.rectangle(frame, (0,0), (640, 40), (245, 117, 16), -1)
-    cv2.putText(frame, f'Sign: {display_text}', (10, 30), 
+    # Header display
+    cv2.rectangle(frame, (0,0), (640, 45), (245, 117, 16), -1)
+    cv2.putText(frame, f'Sign: {display_text}', (15, 32), 
                cv2.FONT_HERSHEY_SIMPLEX, 1, (255,255,255), 2, cv2.LINE_AA)
     
-    # Show the last few words at the bottom
-    cv2.putText(frame, " ".join(sentence[-5:]), (10, 450), 
-               cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2, cv2.LINE_AA)
+    # Bottom sentence bar
+    cv2.rectangle(frame, (0, 430), (640, 480), (50, 50, 50), -1)
+    cv2.putText(frame, "Sent: " + " ".join(sentence[-5:]), (15, 465), 
+               cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2, cv2.LINE_AA)
 
-    cv2.imshow('6-Word SLR System', frame)
-    if cv2.waitKey(1) & 0xFF == ord('q'): break
+    cv2.imshow('6-Word SLR System (2D Mode)', frame)
+    
+    # Exit on 'q' or clear sentence on 'c'
+    key = cv2.waitKey(1) & 0xFF
+    if key == ord('q'): 
+        break
+    elif key == ord('c'):
+        sentence = []
+        last_spoken_word = ""
 
 cap.release()
 cv2.destroyAllWindows()

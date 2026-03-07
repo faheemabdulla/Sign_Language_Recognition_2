@@ -11,10 +11,10 @@ import pygame
 # --- CONFIGURATION ---
 MODEL_PATH = 'sign_language_model.h5'
 LABEL_ENCODER_PATH = 'label_encoder.pickle'
-CONFIDENCE_THRESHOLD = 0.75
-STABILITY_FRAMES = 12
+CONFIDENCE_THRESHOLD = 0.90  # Increased to prevent accidental garbage predictions
+STABILITY_FRAMES = 15        # Slightly longer to ensure strict intent
 CLEAR_ALL_THRESHOLD = 45  # Number of frames to hold 'del' to clear everything
-SILENCE_TIMEOUT = 6.0
+SILENCE_TIMEOUT = 3.0        # Exactly 3 seconds pause to trigger speech
 
 # --- INITIALIZE AUDIO ---
 pygame.mixer.init()
@@ -50,6 +50,7 @@ count = 0
 last_added = ""
 last_action_time = time.time()
 has_spoken = True
+empty_frames = 0
 
 cap = cv2.VideoCapture(0)
 
@@ -58,6 +59,7 @@ while True:
     if not ret:
         break
 
+    # Restore horizontal flip for a natural "mirror" feeling
     frame = cv2.flip(frame, 1)
     h, w, _ = frame.shape
     img_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -70,16 +72,39 @@ while True:
             mp_drawing.draw_landmarks(
                 frame, hand_landmarks, mp_hands.HAND_CONNECTIONS)
 
-            row = []
+            row_normal = []
+            row_flipped = []
+            
+            # Calculate the center X of the hand to flip around
+            cx = np.mean([lm.x for lm in hand_landmarks.landmark])
+
             for lm in hand_landmarks.landmark:
-                row.extend([lm.x, lm.y])
+                row_normal.extend([lm.x, lm.y])
+                # Flip X coordinate horizontally around the hand's center point
+                row_flipped.extend([(2 * cx) - lm.x, lm.y])
 
-            input_data = np.array(row).reshape(1, 1, 42)
-            prediction = model.predict(input_data, verbose=0)
+            input_data_normal = np.array(row_normal).reshape(1, 1, 42)
+            input_data_flipped = np.array(row_flipped).reshape(1, 1, 42)
+            
+            prediction_normal = model.predict(input_data_normal, verbose=0)
+            prediction_flipped = model.predict(input_data_flipped, verbose=0)
 
-            if np.max(prediction) > CONFIDENCE_THRESHOLD:
+            # Pick the prediction with the highest confidence
+            if np.max(prediction_normal) > np.max(prediction_flipped):
+                best_prediction = prediction_normal
+            else:
+                best_prediction = prediction_flipped
+
+            if np.max(best_prediction) > CONFIDENCE_THRESHOLD:
                 predicted_char = label_encoder.inverse_transform(
-                    [np.argmax(prediction)])[0]
+                    [np.argmax(best_prediction)])[0]
+                
+                # We saw a valid sign, so reset the "empty frames" counter
+                empty_frames = 0
+                # CRITICAL FIX: Reset the action timer ANY time a valid sign is seen
+                # This explicitly prevents the 3-second auto-speak from running while signing
+                last_action_time = time.time()
+                has_spoken = False
 
                 if predicted_char == current_sign:
                     count += 1
@@ -93,13 +118,12 @@ while True:
                     if count == STABILITY_FRAMES:
                         sentence = sentence[:-1]
                         last_action_time = time.time()
-                        has_spoken = False
                     
                     # LONG PRESS: Clear All
                     elif count >= CLEAR_ALL_THRESHOLD:
                         sentence = ""
                         count = 0 # Reset count so it doesn't loop clearing
-                        last_added = ""
+                        last_added = "" # Release lock to type anything next
                 
                 # Normal Character/Space addition
                 elif count >= STABILITY_FRAMES and predicted_char != "nothing" and predicted_char != last_added:
@@ -110,17 +134,26 @@ while True:
 
                     last_added = predicted_char
                     last_action_time = time.time()
-                    has_spoken = False
                     count = 0
             else:
                 predicted_char = "Searching..."
                 count = 0
+                
+                # If confidence drops below threshold (e.g., dropping hand or transitioning)
+                # We start counting. After ~0.5s of no valid sign, we clear 'last_added'
+                # so the user can sign the exact same letter again (e.g., "L" -> Drop Hand -> "L")
+                empty_frames += 1
+                if empty_frames > 15:
+                    last_added = ""
     else:
-        last_added = ""
         count = 0
+        empty_frames += 1
+        if empty_frames > 15:
+            last_added = ""
 
     # --- AUTO-SPEAK LOGIC ---
     time_since_last = time.time() - last_action_time
+    # When 3.0 seconds pass with no new additions/deletions, speak the sentence aloud
     if time_since_last > SILENCE_TIMEOUT and not has_spoken and sentence.strip() != "":
         speak_full_sentence(sentence)
         has_spoken = True
