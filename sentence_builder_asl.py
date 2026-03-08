@@ -12,7 +12,7 @@ import pygame
 MODEL_PATH = 'sign_language_model.h5'
 LABEL_ENCODER_PATH = 'label_encoder.pickle'
 CONFIDENCE_THRESHOLD = 0.90  # Increased to prevent accidental garbage predictions
-STABILITY_FRAMES = 15        # Slightly longer to ensure strict intent
+STABILITY_FRAMES = 8      # Reduced drastically to make typing letters very fast
 CLEAR_ALL_THRESHOLD = 45  # Number of frames to hold 'del' to clear everything
 SILENCE_TIMEOUT = 3.0        # Exactly 3 seconds pause to trigger speech
 
@@ -83,8 +83,16 @@ while True:
                 # Flip X coordinate horizontally around the hand's center point
                 row_flipped.extend([(2 * cx) - lm.x, lm.y])
 
-            input_data_normal = np.array(row_normal).reshape(1, 1, 42)
-            input_data_flipped = np.array(row_flipped).reshape(1, 1, 42)
+            # Normalize coordinates to fix accuracy issues (scale/position independent)
+            try:
+                from preprocess_landmarks import normalize_landmarks
+                row_normal = normalize_landmarks(row_normal)
+                row_flipped = normalize_landmarks(row_flipped)
+            except ImportError:
+                pass
+
+            input_data_normal = np.array(row_normal).reshape(1, 42)
+            input_data_flipped = np.array(row_flipped).reshape(1, 42)
             
             prediction_normal = model.predict(input_data_normal, verbose=0)
             prediction_flipped = model.predict(input_data_flipped, verbose=0)

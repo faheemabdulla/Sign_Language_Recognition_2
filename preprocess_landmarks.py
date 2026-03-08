@@ -11,7 +11,7 @@ def normalize_landmarks(landmarks):
     Returns:
         list: Normalized 42 floats
     """
-    # 1. Convert to numpy array and reshape to (21, 2)
+    # 1. Convert to numpy array and reshape to (21, 2) for X, Y
     lm_array = np.array(landmarks).reshape(21, 2)
     
     # 2. Translate coordinates to make the wrist (index 0) the origin (0,0)

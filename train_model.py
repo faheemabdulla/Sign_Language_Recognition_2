@@ -29,17 +29,18 @@ with open('label_encoder.pickle', 'wb') as f:
 labels_categorical = to_categorical(labels_encoded)
 
 # --- 2. SPLIT DATA ---
-# (No reshaping needed for standard Dense Network)
 print(f"Data Shape for Dense Network: {data.shape}")
 X_train, X_test, y_train, y_test = train_test_split(
-    data, labels_categorical, test_size=0.2, random_state=42)
+    data, labels_categorical, test_size=0.15, random_state=42)
 
 # --- 3. BUILD MODEL (Dense Network) ---
 model = Sequential([
     Input(shape=(42,)),
-    Dense(128, activation='relu'),
+    Dense(256, activation='relu'),
+    tf.keras.layers.BatchNormalization(),
     tf.keras.layers.Dropout(0.3),
-    Dense(64, activation='relu'),
+    Dense(128, activation='relu'),
+    tf.keras.layers.BatchNormalization(),
     tf.keras.layers.Dropout(0.2),
     Dense(len(label_encoder.classes_), activation='softmax')
 ])
