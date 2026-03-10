@@ -54,12 +54,21 @@ with open("malayalam_static_label_encoder.pickle", "rb") as f:
     malayalam_encoder = pickle.load(f)
 
 print("Loading Word model...")
-word_model = tf.keras.models.load_model("word_static_model.h5")
+WORD_USE_LSTM = False
+try:
+    word_model = tf.keras.models.load_model("word_lstm_model.h5")
+    WORD_USE_LSTM = True
+    print("  Loaded LSTM word model (word_lstm_model.h5) ✓")
+except Exception:
+    word_model = tf.keras.models.load_model("word_static_model.h5")
+    print("  LSTM model not found — using static word model (word_static_model.h5) ✓")
+
 WORD_ACTIONS = ["hello", "thanks", "iloveyou", "nothing", "yes", "no"]
 WORD_PRONUNCIATION = {
     "hello": "Hello", "thanks": "Thank you", "iloveyou": "I love you",
     "nothing": "", "yes": "Yes", "no": "No",
 }
+WORD_SEQUENCE_LEN = 30
 
 print("All models loaded ✓")
 
@@ -236,14 +245,21 @@ async def ws_asl(websocket: WebSocket):
                 # Dual prediction: pick the orientation with higher confidence
                 predicted_char, confidence = dual_predict(asl_model, asl_encoder, norm_n, norm_f)
 
-            state.process_prediction(predicted_char, confidence)
+            events = state.process_prediction(predicted_char, confidence)
 
-            await websocket.send_json({
+            response = {
                 "predicted": predicted_char,
                 "confidence": round(confidence * 100, 1),
                 "sentence": state.sentence,
                 "frame": frame_to_base64(annotated),
-            })
+            }
+            if events.get("cleared"):
+                response["event"] = "cleared"
+            elif events.get("deleted"):
+                response["event"] = "deleted"
+
+            await websocket.send_json(response)
+
     except WebSocketDisconnect:
         pass
 
@@ -305,17 +321,27 @@ async def ws_malayalam(websocket: WebSocket):
 # ─── WebSocket: Word Signs ────────────────────────────────────────────────────
 @app.websocket("/ws/word")
 async def ws_word(websocket: WebSocket):
+    import collections
     await websocket.accept()
-    state = SessionState(confidence_threshold=0.70, stability_frames=5)
-    last_spoken_word = ""
+
+    # One rolling buffer per WebSocket connection — holds last 30 frames
+    frame_buffer    = collections.deque(maxlen=WORD_SEQUENCE_LEN)
+    last_spoken     = ""
+    sentence        = ""
+    current_sign    = ""
+    stability_count = 0
+    STABILITY       = 5
+    THRESHOLD       = 0.70
+
     try:
         while True:
-            msg = await websocket.receive_json()
+            msg    = await websocket.receive_json()
             action = msg.get("action", "frame")
 
             if action == "clear":
-                state.sentence = ""
-                last_spoken_word = ""
+                sentence    = ""
+                last_spoken = ""
+                frame_buffer.clear()
                 await websocket.send_json({"sentence": "", "event": "cleared"})
                 continue
 
@@ -329,39 +355,53 @@ async def ws_word(websocket: WebSocket):
             frame = cv2.flip(frame, 1)
 
             norm_n, norm_f, annotated = extract_landmarks(frame)
+
+            # Push frame into buffer (zeros if no hand detected)
+            keypoints = np.array(norm_n if norm_n is not None else [0.0] * 42, dtype=np.float32)
+            frame_buffer.append(keypoints)
+
             predicted_word = "..."
-            confidence = 0.0
+            confidence     = 0.0
 
-            if norm_n is not None:
-                pred          = single_predict_word(word_model, norm_n)
-                confidence    = float(np.max(pred))
-                predicted_word = WORD_ACTIONS[int(np.argmax(pred))]
+            if WORD_USE_LSTM:
+                # LSTM path — only predict when buffer is full (30 frames)
+                if len(frame_buffer) == WORD_SEQUENCE_LEN:
+                    seq  = np.array(frame_buffer, dtype=np.float32).reshape(1, WORD_SEQUENCE_LEN, 42)
+                    pred = word_model(seq, training=False).numpy()[0]
+                    confidence     = float(np.max(pred))
+                    predicted_word = WORD_ACTIONS[int(np.argmax(pred))]
+            else:
+                # Static fallback — single frame prediction
+                if norm_n is not None:
+                    pred           = single_predict_word(word_model, norm_n)
+                    confidence     = float(np.max(pred))
+                    predicted_word = WORD_ACTIONS[int(np.argmax(pred))]
 
-            # Word-specific stability logic
+            # Stability logic
             speak_word = None
-            if confidence > state.confidence_threshold and predicted_word != "nothing":
-                if predicted_word == state.current_sign:
-                    state.count += 1
+            if confidence > THRESHOLD and predicted_word not in ("nothing", "..."):
+                if predicted_word == current_sign:
+                    stability_count += 1
                 else:
-                    state.current_sign = predicted_word
-                    state.count = 0
+                    current_sign    = predicted_word
+                    stability_count = 0
 
-                if state.count >= state.stability_frames and predicted_word != last_spoken_word:
-                    state.sentence = (state.sentence + " " + predicted_word).strip()
-                    speak_word = WORD_PRONUNCIATION.get(predicted_word, predicted_word)
-                    last_spoken_word = predicted_word
-                    state.count = 0
+                if stability_count >= STABILITY and predicted_word != last_spoken:
+                    sentence        = (sentence + " " + predicted_word).strip()
+                    speak_word      = WORD_PRONUNCIATION.get(predicted_word, predicted_word)
+                    last_spoken     = predicted_word
+                    stability_count = 0
             else:
                 if predicted_word == "nothing":
-                    last_spoken_word = ""
-                state.count = 0
+                    last_spoken = ""
+                stability_count = 0
 
             await websocket.send_json({
-                "predicted": predicted_word if predicted_word != "nothing" else "...",
+                "predicted":  predicted_word if predicted_word != "nothing" else "...",
                 "confidence": round(confidence * 100, 1),
-                "sentence": state.sentence,
-                "speak": speak_word,
-                "frame": frame_to_base64(annotated),
+                "sentence":   sentence,
+                "speak":      speak_word,
+                "frame":      frame_to_base64(annotated),
             })
     except WebSocketDisconnect:
         pass
@@ -395,4 +435,5 @@ async def speak(req: SpeakRequest):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "models": ["asl", "malayalam", "word"]}
+    return {"status": "ok", "models": ["asl", "malayalam", "word"],
+            "word_mode": "lstm" if WORD_USE_LSTM else "static"}

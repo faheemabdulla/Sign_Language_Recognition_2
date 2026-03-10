@@ -23,9 +23,9 @@ PRONUNCIATION = {
 }
 
 # --- 2. SETTINGS ---
-SEQUENCE_LENGTH = 30     
-CONFIDENCE_THRESHOLD = 0.7 
-STABILITY_FRAMES = 5      
+SEQUENCE_LENGTH = 30
+CONFIDENCE_THRESHOLD = 0.88  # Raised: reject uncertain predictions
+STABILITY_FRAMES = 12        # Raised: need more consistent frames before committing
 
 mp_hands = mp.solutions.hands
 mp_drawing = mp.solutions.drawing_utils

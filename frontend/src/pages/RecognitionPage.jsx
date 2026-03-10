@@ -108,14 +108,17 @@ export default function RecognitionPage() {
             if (d.speak) { const u = new SpeechSynthesisUtterance(d.speak); u.lang = 'en-US'; window.speechSynthesis.speak(u) }
         }
 
+        const fps = mode === 'word' ? 8 : 10
+        const jpegQuality = mode === 'word' ? 0.6 : 0.75
+
         const sendFrame = frameRateThrottle(() => {
             if (ws.readyState !== WebSocket.OPEN || !videoRef.current || !canvasRef.current) return
             const ctx = canvasRef.current.getContext('2d')
             canvasRef.current.width = 320
             canvasRef.current.height = 240
             ctx.drawImage(videoRef.current, 0, 0, 320, 240)
-            ws.send(JSON.stringify({ frame: canvasRef.current.toDataURL('image/jpeg', 0.75).split(',')[1] }))
-        }, 10)
+            ws.send(JSON.stringify({ frame: canvasRef.current.toDataURL('image/jpeg', jpegQuality).split(',')[1] }))
+        }, fps)
 
         const id = setInterval(sendFrame, 50)
         return () => { clearInterval(id); ws.close() }
